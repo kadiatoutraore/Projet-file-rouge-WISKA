@@ -1,6 +1,15 @@
 // Script/chat.js - Version Temps Réel Instantané + Gestion Dynamique des Contacts
 import { supabase, sendWiskaMessage, listenMessages } from './supabase-config.js';
 
+function escapeHtml(value = '') {
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Vérification de l'utilisateur connecté
     const savedUser = localStorage.getItem('wiska_user');
@@ -8,16 +17,28 @@ document.addEventListener('DOMContentLoaded', () => {
         window.location.href = 'index.html';
         return;
     }
-    const currentUser = JSON.parse(savedUser);
+
+    let currentUser;
+    try {
+        currentUser = JSON.parse(savedUser);
+    } catch {
+        localStorage.removeItem('wiska_user');
+        window.location.href = 'index.html';
+        return;
+    }
 
     // Injection des infos utilisateur dans le header
     const nameElem = document.getElementById('current-user-name');
     const avatarElem = document.getElementById('current-user-avatar');
     const settingsInput = document.getElementById('settings-username');
 
-    if (nameElem) nameElem.innerText = currentUser.name;
-    if (avatarElem) avatarElem.src = currentUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
-    if (settingsInput) settingsInput.value = currentUser.name;
+    if (nameElem) nameElem.innerText = currentUser.name || 'Utilisateur';
+    if (avatarElem) {
+        avatarElem.src =
+            currentUser.avatar ||
+            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
+    }
+    if (settingsInput) settingsInput.value = currentUser.name || '';
 
     // 2. Gestion des Onglets (Discussions / Contacts / Paramètres)
     const btnDisc = document.getElementById('tab-btn-discussions');
@@ -33,9 +54,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (viewCont) viewCont.classList.toggle('hidden', tabName !== 'contacts');
         if (viewSett) viewSett.classList.toggle('hidden', tabName !== 'settings');
 
-        if (btnDisc) btnDisc.className = tabName === 'discussions' ? "flex-1 py-3 text-center border-b-2 border-blue-500 text-blue-400 font-bold cursor-pointer" : "flex-1 py-3 text-center text-slate-400 hover:text-slate-200 cursor-pointer";
-        if (btnCont) btnCont.className = tabName === 'contacts' ? "flex-1 py-3 text-center border-b-2 border-blue-500 text-blue-400 font-bold cursor-pointer" : "flex-1 py-3 text-center text-slate-400 hover:text-slate-200 cursor-pointer";
-        if (btnSett) btnSett.className = tabName === 'settings' ? "flex-1 py-3 text-center border-b-2 border-blue-500 text-blue-400 font-bold cursor-pointer" : "flex-1 py-3 text-center text-slate-400 hover:text-slate-200 cursor-pointer";
+        const activeClass =
+            'flex-1 py-3 text-center border-b-2 border-blue-500 text-blue-400 font-bold cursor-pointer';
+        const idleClass =
+            'flex-1 py-3 text-center text-slate-400 hover:text-slate-200 cursor-pointer';
+
+        if (btnDisc) btnDisc.className = tabName === 'discussions' ? activeClass : idleClass;
+        if (btnCont) btnCont.className = tabName === 'contacts' ? activeClass : idleClass;
+        if (btnSett) btnSett.className = tabName === 'settings' ? activeClass : idleClass;
     }
 
     if (btnDisc) btnDisc.addEventListener('click', () => switchTab('discussions'));
@@ -45,11 +71,22 @@ document.addEventListener('DOMContentLoaded', () => {
     // 3. Gestion dynamique des contacts et salons
     let activeTargetId = 'room-general';
     let activeTargetName = '# Général';
+    let unsubscribeMessages = null;
+    let isSending = false;
 
-    // Initialisation des contacts par défaut
     const defaultContacts = [
-        { id: 'contact-ousmane', name: 'Ousmane Camara', status: '● En ligne', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150' },
-        { id: 'contact-suzie', name: 'Suzie Valentin', status: '● En ligne', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150' }
+        {
+            id: 'contact-ousmane',
+            name: 'Ousmane Camara',
+            status: '● En ligne',
+            avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150'
+        },
+        {
+            id: 'contact-suzie',
+            name: 'Suzie Valentin',
+            status: '● En ligne',
+            avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'
+        }
     ];
 
     if (!localStorage.getItem('wiska_contacts')) {
@@ -63,22 +100,34 @@ document.addEventListener('DOMContentLoaded', () => {
         const contacts = JSON.parse(localStorage.getItem('wiska_contacts') || '[]');
         container.innerHTML = '';
 
-        contacts.forEach(contact => {
+        contacts.forEach((contact) => {
             const div = document.createElement('div');
-            div.className = 'chat-target-item p-3 hover:bg-slate-800/80 cursor-pointer flex items-center space-x-3';
+            div.className =
+                'chat-target-item p-3 hover:bg-slate-800/80 cursor-pointer flex items-center space-x-3';
             div.dataset.targetId = contact.id;
             div.dataset.targetName = contact.name;
             div.dataset.targetStatus = contact.status || '● Hors ligne';
             div.dataset.targetAvatar = contact.avatar;
 
-            div.innerHTML = `
-                <img src="${contact.avatar}" class="w-10 h-10 rounded-full object-cover">
-                <div class="flex-1 min-w-0">
-                    <h4 class="font-bold text-xs sm:text-sm truncate">${contact.name}</h4>
-                    <p class="text-[11px] text-blue-400">${contact.status || '● Hors ligne'}</p>
-                </div>
-            `;
+            const img = document.createElement('img');
+            img.src = contact.avatar;
+            img.className = 'w-10 h-10 rounded-full object-cover';
 
+            const info = document.createElement('div');
+            info.className = 'flex-1 min-w-0';
+
+            const title = document.createElement('h4');
+            title.className = 'font-bold text-xs sm:text-sm truncate';
+            title.textContent = contact.name;
+
+            const status = document.createElement('p');
+            status.className = 'text-[11px] text-blue-400';
+            status.textContent = contact.status || '● Hors ligne';
+
+            info.appendChild(title);
+            info.appendChild(status);
+            div.appendChild(img);
+            div.appendChild(info);
             container.appendChild(div);
         });
 
@@ -86,19 +135,23 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function attachTargetListeners() {
-        document.querySelectorAll('.chat-target-item').forEach(item => {
+        document.querySelectorAll('.chat-target-item').forEach((item) => {
             item.onclick = () => {
-                document.querySelectorAll('.chat-target-item').forEach(el => {
+                document.querySelectorAll('.chat-target-item').forEach((el) => {
                     el.classList.remove('bg-slate-800/50', 'border-l-4', 'border-blue-500');
                 });
                 item.classList.add('bg-slate-800/50', 'border-l-4', 'border-blue-500');
 
-                activeTargetId = item.dataset.targetId;
-                activeTargetName = item.dataset.targetName;
+                activeTargetId = item.dataset.targetId || 'room-general';
+                activeTargetName = item.dataset.targetName || '# Général';
 
-                document.getElementById('active-chat-name').innerText = activeTargetName;
-                document.getElementById('active-chat-status').innerText = item.dataset.targetStatus;
-                document.getElementById('active-chat-avatar').src = item.dataset.targetAvatar;
+                const nameEl = document.getElementById('active-chat-name');
+                const statusEl = document.getElementById('active-chat-status');
+                const avatarEl = document.getElementById('active-chat-avatar');
+
+                if (nameEl) nameEl.innerText = activeTargetName;
+                if (statusEl) statusEl.innerText = item.dataset.targetStatus || '● En ligne';
+                if (avatarEl && item.dataset.targetAvatar) avatarEl.src = item.dataset.targetAvatar;
 
                 loadActiveChatMessages();
             };
@@ -125,7 +178,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    if (btnSaveContact) {
+    if (btnSaveContact && inputContactName) {
         btnSaveContact.addEventListener('click', () => {
             const name = inputContactName.value.trim();
             if (!name) return;
@@ -133,7 +186,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const contacts = JSON.parse(localStorage.getItem('wiska_contacts') || '[]');
             const newContact = {
                 id: 'contact-' + Date.now(),
-                name: name,
+                name,
                 status: '● En ligne',
                 avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(name)}`
             };
@@ -141,68 +194,163 @@ document.addEventListener('DOMContentLoaded', () => {
             contacts.push(newContact);
             localStorage.setItem('wiska_contacts', JSON.stringify(contacts));
 
-            modalContact.classList.add('hidden');
+            if (modalContact) modalContact.classList.add('hidden');
             inputContactName.value = '';
 
             renderContactsList();
         });
     }
 
-    // 4. Envoi et affichage des messages via Supabase
+    // 4. Envoi et affichage des messages
     const sendBtn = document.getElementById('btn-send-message');
     const textInput = document.getElementById('message-text-input');
 
+    function showStatusBanner(message, isError = false) {
+        const messagesBox = document.getElementById('messages-box');
+        if (!messagesBox) return;
+
+        const existing = messagesBox.querySelector('[data-status-banner="true"]');
+        if (existing) existing.remove();
+
+        const banner = document.createElement('div');
+        banner.dataset.statusBanner = 'true';
+        banner.className = isError
+            ? 'p-2.5 bg-red-500/15 border border-red-500/40 text-red-300 rounded-xl text-xs text-center'
+            : 'p-3 bg-blue-500/10 border border-blue-500/20 text-blue-400 rounded-xl text-xs text-center';
+        banner.textContent = message;
+        messagesBox.prepend(banner);
+    }
+
+    function appendOptimisticMessage(text) {
+        const messagesBox = document.getElementById('messages-box');
+        if (!messagesBox) return;
+
+        const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const div = document.createElement('div');
+        div.className = 'flex items-start space-x-2.5 justify-end opacity-75';
+        div.dataset.optimistic = 'true';
+        div.innerHTML = `
+            <div class="bg-blue-600 text-white p-3 rounded-2xl shadow-md max-w-md text-xs">
+                <p>${escapeHtml(text)}</p>
+                <span class="text-[9px] text-blue-200 mt-1 block text-right">${now} · Envoi...</span>
+            </div>
+            <img src="${escapeHtml(avatarElem?.src || '')}" class="w-7 h-7 rounded-full object-cover">
+        `;
+        messagesBox.appendChild(div);
+        messagesBox.scrollTop = messagesBox.scrollHeight;
+    }
+
     async function handleSend() {
+        if (!textInput || isSending) return;
         const text = textInput.value.trim();
         if (!text) return;
 
-        await sendWiskaMessage(activeTargetId, text, currentUser);
+        isSending = true;
+        if (sendBtn) sendBtn.disabled = true;
+
+        const targetAtSend = activeTargetId;
         textInput.value = '';
+        appendOptimisticMessage(text);
+
+        try {
+            const result = await sendWiskaMessage(targetAtSend, text, currentUser);
+            if (result && result.error) {
+                throw new Error(result.error.message || 'Échec de l’envoi');
+            }
+        } catch (err) {
+            console.error('[Wiska] Erreur envoi message:', err);
+            const optimistic = document.querySelector('#messages-box [data-optimistic="true"]:last-child');
+            if (optimistic) optimistic.remove();
+            textInput.value = text;
+            showStatusBanner(`Envoi impossible : ${err.message || 'vérifiez Supabase / RLS'}`, true);
+        } finally {
+            isSending = false;
+            if (sendBtn) sendBtn.disabled = false;
+            textInput.focus();
+        }
     }
 
-    function renderMessages(formattedMessages) {
+    function renderMessages(formattedMessages = []) {
         const messagesBox = document.getElementById('messages-box');
         if (!messagesBox) return;
-        messagesBox.innerHTML = `<div class="p-3 bg-blue-500/10 border border-blue-500/20 text-blue-400 rounded-xl text-xs text-center">Conversation avec <b>${activeTargetName}</b></div>`;
 
-        formattedMessages.forEach(msg => {
+        messagesBox.innerHTML = `
+            <div class="p-3 bg-blue-500/10 border border-blue-500/20 text-blue-400 rounded-xl text-xs text-center">
+                Conversation avec <b>${escapeHtml(activeTargetName)}</b>
+            </div>
+        `;
+
+        if (!Array.isArray(formattedMessages) || formattedMessages.length === 0) {
+            const empty = document.createElement('p');
+            empty.className = 'text-xs text-slate-500 text-center py-4';
+            empty.textContent = 'Aucun message pour le moment.';
+            messagesBox.appendChild(empty);
+            return;
+        }
+
+        formattedMessages.forEach((msg) => {
             const div = document.createElement('div');
             div.className = `flex items-start space-x-2.5 ${msg.isSelf ? 'justify-end' : ''}`;
-            div.innerHTML = msg.isSelf ? `
+
+            const safeText = escapeHtml(msg.text || '');
+            const safeSender = escapeHtml(msg.sender || 'Utilisateur');
+            const safeTime = escapeHtml(msg.time || '');
+            const safeAvatar = escapeHtml(msg.avatar || '');
+
+            div.innerHTML = msg.isSelf
+                ? `
                 <div class="bg-blue-600 text-white p-3 rounded-2xl shadow-md max-w-md text-xs">
-                    <p>${msg.text}</p>
-                    <span class="text-[9px] text-blue-200 mt-1 block text-right">${msg.time}</span>
+                    <p>${safeText}</p>
+                    <span class="text-[9px] text-blue-200 mt-1 block text-right">${safeTime}</span>
                 </div>
-                <img src="${msg.avatar}" class="w-7 h-7 rounded-full object-cover">
-            ` : `
-                <img src="${msg.avatar}" class="w-7 h-7 rounded-full object-cover">
+                <img src="${safeAvatar}" class="w-7 h-7 rounded-full object-cover">
+            `
+                : `
+                <img src="${safeAvatar}" class="w-7 h-7 rounded-full object-cover">
                 <div class="bg-slate-900 border border-slate-800 p-3 rounded-2xl shadow-md max-w-md text-xs">
-                    <span class="font-bold text-blue-400 text-[11px] block mb-0.5">${msg.sender}</span>
-                    <p class="text-slate-200">${msg.text}</p>
-                    <span class="text-[9px] text-slate-500 mt-1 block">${msg.time}</span>
+                    <span class="font-bold text-blue-400 text-[11px] block mb-0.5">${safeSender}</span>
+                    <p class="text-slate-200">${safeText}</p>
+                    <span class="text-[9px] text-slate-500 mt-1 block">${safeTime}</span>
                 </div>
             `;
             messagesBox.appendChild(div);
         });
+
         messagesBox.scrollTop = messagesBox.scrollHeight;
     }
 
     function loadActiveChatMessages() {
-        listenMessages(activeTargetId, (formatted) => {
+        if (typeof unsubscribeMessages === 'function') {
+            unsubscribeMessages();
+            unsubscribeMessages = null;
+        }
+
+        const currentRoomId = activeTargetId;
+        const unsub = listenMessages(currentRoomId, (formatted) => {
+            if (currentRoomId !== activeTargetId) return;
             renderMessages(formatted);
         });
+
+        if (typeof unsub === 'function') {
+            unsubscribeMessages = unsub;
+        } else if (unsub && typeof unsub.unsubscribe === 'function') {
+            unsubscribeMessages = () => unsub.unsubscribe();
+        }
     }
 
     if (sendBtn) sendBtn.addEventListener('click', handleSend);
     if (textInput) {
         textInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') handleSend();
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSend();
+            }
         });
     }
 
     // 5. Paramètres et Déconnexion
     const saveSettingsBtn = document.getElementById('btn-save-settings');
-    if (saveSettingsBtn) {
+    if (saveSettingsBtn && settingsInput) {
         saveSettingsBtn.addEventListener('click', () => {
             const newName = settingsInput.value.trim();
             if (newName) {
@@ -217,6 +365,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const logoutBtn = document.getElementById('btn-logout');
     if (logoutBtn) {
         logoutBtn.addEventListener('click', () => {
+            if (typeof unsubscribeMessages === 'function') {
+                unsubscribeMessages();
+            }
             localStorage.removeItem('wiska_user');
             window.location.href = 'index.html';
         });
