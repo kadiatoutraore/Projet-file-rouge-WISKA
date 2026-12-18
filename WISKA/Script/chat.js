@@ -1,4 +1,6 @@
-// chat.js - Version Temps Réel Instantané + Gestion Dynamique des Contacts
+// Script/chat.js - Version Temps Réel Instantané + Gestion Dynamique des Contacts
+import { supabase, sendWiskaMessage, listenMessages } from './supabase-config.js';
+
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Vérification de l'utilisateur connecté
     const savedUser = localStorage.getItem('wiska_user');
@@ -98,7 +100,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.getElementById('active-chat-status').innerText = item.dataset.targetStatus;
                 document.getElementById('active-chat-avatar').src = item.dataset.targetAvatar;
 
-                renderMessages();
+                loadActiveChatMessages();
             };
         });
     }
@@ -146,43 +148,27 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // 4. Envoi et affichage instantané des messages
+    // 4. Envoi et affichage des messages via Supabase
     const sendBtn = document.getElementById('btn-send-message');
     const textInput = document.getElementById('message-text-input');
-    const messagesBox = document.getElementById('messages-box');
 
-    function handleSend() {
+    async function handleSend() {
         const text = textInput.value.trim();
         if (!text) return;
 
-        const newMessage = {
-            targetId: activeTargetId,
-            sender: currentUser.name,
-            avatar: currentUser.avatar,
-            text: text,
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
-
-        let messages = JSON.parse(localStorage.getItem('wiska_all_messages') || '[]');
-        messages.push(newMessage);
-        localStorage.setItem('wiska_all_messages', JSON.stringify(messages));
-
+        await sendWiskaMessage(activeTargetId, text, currentUser);
         textInput.value = '';
-        renderMessages();
     }
 
-    function renderMessages() {
+    function renderMessages(formattedMessages) {
+        const messagesBox = document.getElementById('messages-box');
         if (!messagesBox) return;
         messagesBox.innerHTML = `<div class="p-3 bg-blue-500/10 border border-blue-500/20 text-blue-400 rounded-xl text-xs text-center">Conversation avec <b>${activeTargetName}</b></div>`;
 
-        let messages = JSON.parse(localStorage.getItem('wiska_all_messages') || '[]');
-        const filtered = messages.filter(m => m.targetId === activeTargetId);
-
-        filtered.forEach(msg => {
-            const isSelf = msg.sender === currentUser.name;
+        formattedMessages.forEach(msg => {
             const div = document.createElement('div');
-            div.className = `flex items-start space-x-2.5 ${isSelf ? 'justify-end' : ''}`;
-            div.innerHTML = isSelf ? `
+            div.className = `flex items-start space-x-2.5 ${msg.isSelf ? 'justify-end' : ''}`;
+            div.innerHTML = msg.isSelf ? `
                 <div class="bg-blue-600 text-white p-3 rounded-2xl shadow-md max-w-md text-xs">
                     <p>${msg.text}</p>
                     <span class="text-[9px] text-blue-200 mt-1 block text-right">${msg.time}</span>
@@ -201,14 +187,11 @@ document.addEventListener('DOMContentLoaded', () => {
         messagesBox.scrollTop = messagesBox.scrollHeight;
     }
 
-    // Synchronisation inter-onglets
-    window.addEventListener('storage', (e) => {
-        if (e.key === 'wiska_all_messages') {
-            renderMessages();
-        } else if (e.key === 'wiska_contacts') {
-            renderContactsList();
-        }
-    });
+    function loadActiveChatMessages() {
+        listenMessages(activeTargetId, (formatted) => {
+            renderMessages(formatted);
+        });
+    }
 
     if (sendBtn) sendBtn.addEventListener('click', handleSend);
     if (textInput) {
@@ -242,5 +225,5 @@ document.addEventListener('DOMContentLoaded', () => {
     // Initialisation au chargement
     renderContactsList();
     attachTargetListeners();
-    renderMessages();
+    loadActiveChatMessages();
 });

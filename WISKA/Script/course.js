@@ -1,7 +1,6 @@
-// course.js
+// Script/course.js
 import { saveQuizScore } from './supabase-config.js';
 
-// Liste des questions du quiz
 const quizData = [
     {
         question: "Quel mot-clé permet de déclarer une méthode virtuelle pure en C++ ?",
@@ -57,7 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="text-center space-y-3 p-6 bg-slate-800 rounded-2xl">
                     <h3 class="text-xl font-bold text-blue-400">Quiz Terminé ! 🎉</h3>
                     <p class="text-sm text-slate-200">Votre score final : <span class="font-bold text-green-400">${totalScore}</span> / ${quizData.length * 10}</p>
-                    <button id="restart-btn" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition">Recommencer</button>
+                    <button id="restart-btn" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer">Recommencer</button>
                 </div>
             `;
             
@@ -81,12 +80,11 @@ document.addEventListener('DOMContentLoaded', () => {
             <p class="text-xs sm:text-sm text-slate-300 font-semibold">${q.question}</p>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="options-grid"></div>
             <div id="quiz-result" class="hidden p-3 rounded-xl text-xs text-center font-bold mt-3"></div>
-            <button id="next-btn" class="hidden w-full mt-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition">Question Suivante ➡️</button>
+            <button id="next-btn" class="hidden w-full mt-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer">Question Suivante ➡️</button>
         `;
 
         const grid = document.getElementById('options-grid');
         
-        // Correction de la méthode pour parcourir les options
         q.options.forEach((opt) => {
             const btn = document.createElement('button');
             btn.className = "quiz-option p-3 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs text-left border border-slate-700 font-medium transition cursor-pointer";

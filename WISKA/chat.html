@@ -6,7 +6,7 @@
     <title>Wiska - Messagerie</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="chat.css">
+    <link rel="stylesheet" href="WISKA/Style/chat.css">
 </head>
 <body class="h-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden">
 
@@ -67,16 +67,14 @@
 
             <!-- VUE CONTACTS -->
             <div id="side-view-contacts" class="flex-1 overflow-y-auto flex flex-col hidden">
-                <!-- Bouton Créer un contact -->
                 <div class="p-3 border-b border-slate-800">
-                    <button id="btn-open-create-contact" class="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center space-x-2">
+                    <button id="btn-open-create-contact" class="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center space-x-2 cursor-pointer">
                         <i class="fa-solid fa-user-plus"></i>
                         <span>Créer un contact</span>
                     </button>
                 </div>
-                <!-- Liste dynamique des contacts -->
                 <div id="contacts-list-container" class="flex-1 overflow-y-auto divide-y divide-slate-800/60">
-                    <!-- Les contacts seront chargés dynamiquement via chat.js -->
+                    <!-- Contacts dynamiques -->
                 </div>
             </div>
 
@@ -122,12 +120,13 @@
                 <input type="text" id="new-contact-name" placeholder="Ex: Bademba, Abi..." class="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs text-slate-100 focus:outline-none focus:border-blue-500">
             </div>
             <div class="flex space-x-2">
-                <button id="btn-cancel-contact" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition">Annuler</button>
-                <button id="btn-save-contact" class="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition">Ajouter</button>
+                <button id="btn-cancel-contact" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition cursor-pointer">Annuler</button>
+                <button id="btn-save-contact" class="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer">Ajouter</button>
             </div>
         </div>
     </div>
 
-    <script src="chat.js"></script>
+    <!-- Import du script JavaScript dans le dossier Script -->
+    <script type="module" src="WISKA/Script/chat.js"></script>
 </body>
 </html>
