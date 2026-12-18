@@ -1,4 +1,4 @@
-// index.js corrigé
+// index.js 
 document.addEventListener('DOMContentLoaded', () => {
     console.log("index.js chargé avec succès !");
 
