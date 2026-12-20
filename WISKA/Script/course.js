@@ -1,6 +1,4 @@
-// Script/course.js
-import { saveQuizScore } from './supabase-config.js';
-
+// WISKA/Script/course.js
 const quizData = [
     {
         question: "Quel mot-clé permet de déclarer une méthode virtuelle pure en C++ ?",
@@ -31,42 +29,98 @@ const quizData = [
     }
 ];
 
-let currentQuestionIndex = 0;
-let totalScore = 0;
+function escapeHtml(value = '') {
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
 
-document.addEventListener('DOMContentLoaded', () => {
+async function persistScore(userName, score) {
+    const entry = {
+        userName,
+        score,
+        updatedAt: new Date().toISOString()
+    };
+
+    try {
+        const list = JSON.parse(localStorage.getItem('wiska_quiz_scores') || '[]');
+        list.push(entry);
+        localStorage.setItem('wiska_quiz_scores', JSON.stringify(list));
+    } catch {
+        // Ignore si localStorage est indisponible
+    }
+
+    try {
+        const mod = await import('./supabase-config.js');
+        if (typeof mod.saveQuizScore === 'function') {
+            return await mod.saveQuizScore(userName, score);
+        }
+    } catch {
+        // Repli local si l'export n'est pas encore présent
+    }
+
+    return { offline: true };
+}
+
+function initQuiz() {
+    let currentQuestionIndex = 0;
+    let totalScore = 0;
+
     let savedUser = localStorage.getItem('wiska_user');
     if (!savedUser) {
-        const defaultUser = { name: "Kadia" };
+        const defaultUser = { name: 'Kadia' };
         localStorage.setItem('wiska_user', JSON.stringify(defaultUser));
         savedUser = JSON.stringify(defaultUser);
     }
 
-    const userData = JSON.parse(savedUser);
-    const userName = userData.name || userData.username || "Membre Wiska";
+    let userName = 'Membre Wiska';
+    try {
+        const userData = JSON.parse(savedUser);
+        userName = userData.name || userData.username || userName;
+    } catch {
+        userName = 'Membre Wiska';
+    }
 
-    loadQuestion();
+    const submitBtn = document.getElementById('btn-submit-quiz');
+    if (submitBtn) submitBtn.classList.add('hidden');
 
-    function loadQuestion() {
-        const container = document.querySelector('.space-y-4');
+    function getQuizContainer() {
+        return (
+            document.getElementById('quiz-container') ||
+            document.querySelector('.bg-slate-900 .space-y-4')
+        );
+    }
+
+    async function loadQuestion() {
+        const container = getQuizContainer();
         if (!container) return;
 
         if (currentQuestionIndex >= quizData.length) {
+            const result = await persistScore(userName, totalScore);
+            const syncNote = result?.offline
+                ? '<p class="text-[11px] text-amber-300">Score enregistré en local.</p>'
+                : '<p class="text-[11px] text-emerald-300">Score enregistré.</p>';
+
             container.innerHTML = `
                 <div class="text-center space-y-3 p-6 bg-slate-800 rounded-2xl">
-                    <h3 class="text-xl font-bold text-blue-400">Quiz Terminé ! 🎉</h3>
+                    <h3 class="text-xl font-bold text-blue-400">Quiz Terminé !</h3>
                     <p class="text-sm text-slate-200">Votre score final : <span class="font-bold text-green-400">${totalScore}</span> / ${quizData.length * 10}</p>
-                    <button id="restart-btn" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer">Recommencer</button>
+                    ${syncNote}
+                    <button id="restart-btn" type="button" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer">Recommencer</button>
                 </div>
             `;
-            
-            saveQuizScore(userName, totalScore);
 
-            document.getElementById('restart-btn').addEventListener('click', () => {
-                currentQuestionIndex = 0;
-                totalScore = 0;
-                location.reload();
-            });
+            const restartBtn = document.getElementById('restart-btn');
+            if (restartBtn) {
+                restartBtn.addEventListener('click', () => {
+                    currentQuestionIndex = 0;
+                    totalScore = 0;
+                    loadQuestion();
+                });
+            }
             return;
         }
 
@@ -77,19 +131,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 <span>Question ${currentQuestionIndex + 1} sur ${quizData.length}</span>
                 <span>Score : ${totalScore} pts</span>
             </div>
-            <p class="text-xs sm:text-sm text-slate-300 font-semibold">${q.question}</p>
+            <p class="text-xs sm:text-sm text-slate-300 font-semibold">${escapeHtml(q.question)}</p>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="options-grid"></div>
             <div id="quiz-result" class="hidden p-3 rounded-xl text-xs text-center font-bold mt-3"></div>
-            <button id="next-btn" class="hidden w-full mt-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer">Question Suivante ➡️</button>
+            <button id="next-btn" type="button" class="hidden w-full mt-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer">Question Suivante</button>
         `;
 
         const grid = document.getElementById('options-grid');
-        
+        if (!grid) return;
+
         q.options.forEach((opt) => {
             const btn = document.createElement('button');
-            btn.className = "quiz-option p-3 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs text-left border border-slate-700 font-medium transition cursor-pointer";
+            btn.type = 'button';
+            btn.className = 'quiz-option p-3 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs text-left border border-slate-700 font-medium transition cursor-pointer';
             btn.textContent = opt.text;
-            btn.dataset.correct = opt.correct;
+            btn.dataset.correct = String(opt.correct);
 
             btn.addEventListener('click', () => handleAnswer(btn, opt.correct));
             grid.appendChild(btn);
@@ -98,22 +154,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function handleAnswer(selectedBtn, isCorrect) {
         const allButtons = document.querySelectorAll('.quiz-option');
-        allButtons.forEach(b => b.disabled = true);
+        allButtons.forEach((b) => {
+            b.disabled = true;
+        });
 
         const resultBox = document.getElementById('quiz-result');
         const nextBtn = document.getElementById('next-btn');
 
-        resultBox.classList.remove('hidden', 'bg-blue-500/20', 'text-blue-400', 'bg-red-500/20', 'text-red-400');
+        if (resultBox) {
+            resultBox.classList.remove('hidden', 'bg-blue-500/20', 'text-blue-400', 'bg-red-500/20', 'text-red-400');
 
-        if (isCorrect) {
-            selectedBtn.classList.add('bg-green-600/30', 'border-green-500');
-            resultBox.classList.add('bg-blue-500/20', 'text-blue-400');
-            resultBox.innerHTML = 'Bravo ! Bonne réponse.';
-            totalScore += 10;
-        } else {
-            selectedBtn.classList.add('bg-red-600/30', 'border-red-500');
-            resultBox.classList.add('bg-red-500/20', 'text-red-400');
-            resultBox.innerHTML = 'Mauvaise réponse.';
+            if (isCorrect) {
+                selectedBtn.classList.add('bg-green-600/30', 'border-green-500');
+                resultBox.classList.add('bg-blue-500/20', 'text-blue-400');
+                resultBox.textContent = 'Bravo ! Bonne réponse.';
+                totalScore += 10;
+            } else {
+                selectedBtn.classList.add('bg-red-600/30', 'border-red-500');
+                resultBox.classList.add('bg-red-500/20', 'text-red-400');
+                resultBox.textContent = 'Mauvaise réponse.';
+            }
         }
 
         if (nextBtn) {
@@ -124,4 +184,12 @@ document.addEventListener('DOMContentLoaded', () => {
             };
         }
     }
-});
+
+    loadQuestion();
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initQuiz);
+} else {
+    initQuiz();
+}

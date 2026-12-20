@@ -30,15 +30,21 @@
 
         <div class="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4">
             <h2 class="text-lg font-bold text-blue-400"><i class="fa-solid fa-brain mr-2"></i>Quiz Rapide : Langage C++</h2>
-            
-            <div class="space-y-4">
-                <!-- Les questions seront injectées dynamiquement par course.js -->
+
+            <div id="quiz-container" class="space-y-4">
+                <!-- Les questions sont injectées dynamiquement par course.js -->
             </div>
+
+            <div class="flex items-center justify-between pt-2">
+                <button id="btn-submit-quiz" type="button" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer">
+                    Valider mes réponses
+                </button>
+            </div>
+
             <div id="quiz-result" class="hidden p-3 rounded-xl text-xs text-center font-bold"></div>
         </div>
     </div>
 
-    <!-- Import du script JavaScript dans le dossier Script -->
     <script type="module" src="./Script/course.js"></script>
 </body>
 </html>
