@@ -1,4 +1,4 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+﻿import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getFirestore,
   collection,
@@ -11,7 +11,7 @@ import {
 
 // Remplacez apiKey par la vraie clé Web du projet Firebase `wiska-app-1ddbd`
 const firebaseConfig = {
-  apiKey: "COLLEZ_VOTRE_API_KEY",
+  apiKey: "$key = (Get-Clipboard -Raw).Trim() -replace '[\r\n]', ''$key.Length",
   authDomain: "wiska-app-1ddbd.firebaseapp.com",
   projectId: "wiska-app-1ddbd",
   storageBucket: "wiska-app-1ddbd.firebasestorage.app",
@@ -22,7 +22,7 @@ const firebaseConfig = {
 const hasValidApiKey =
   typeof firebaseConfig.apiKey === "string" &&
   firebaseConfig.apiKey.trim() !== "" &&
-  !firebaseConfig.apiKey.includes("COLLEZ_VOTRE_API_KEY");
+  !firebaseConfig.apiKey.includes("$key = (Get-Clipboard -Raw).Trim() -replace '[\r\n]', ''$key.Length");
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
