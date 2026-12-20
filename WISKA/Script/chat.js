@@ -1,5 +1,5 @@
-// Script/chat.js - Version Temps Réel Instantané + Gestion Dynamique des Contacts
-import { supabase, sendWiskaMessage, listenMessages } from './supabase-config.js';
+// WISKA/Script/chat.js - Version Temps Réel Firestore + Repli Local + Gestion Dynamique des Contacts
+import { sendWiskaMessage, listenMessages } from './supabase-config.js';
 
 function escapeHtml(value = '') {
     return String(value)
@@ -10,11 +10,28 @@ function escapeHtml(value = '') {
         .replace(/'/g, '&#39;');
 }
 
+function formatTime(value) {
+    let date;
+    if (value && typeof value.toDate === 'function') {
+        date = value.toDate();
+    } else if (value) {
+        date = new Date(value);
+    } else {
+        date = new Date();
+    }
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    const loginUrl = window.location.pathname.includes('/WISKA/')
+        ? 'index.html'
+        : './WISKA/index.html';
+
     // 1. Vérification de l'utilisateur connecté
     const savedUser = localStorage.getItem('wiska_user');
     if (!savedUser) {
-        window.location.href = 'index.html';
+        window.location.href = loginUrl;
         return;
     }
 
@@ -23,9 +40,12 @@ document.addEventListener('DOMContentLoaded', () => {
         currentUser = JSON.parse(savedUser);
     } catch {
         localStorage.removeItem('wiska_user');
-        window.location.href = 'index.html';
+        window.location.href = loginUrl;
         return;
     }
+
+    const defaultAvatar =
+        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
 
     // Injection des infos utilisateur dans le header
     const nameElem = document.getElementById('current-user-name');
@@ -33,11 +53,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const settingsInput = document.getElementById('settings-username');
 
     if (nameElem) nameElem.innerText = currentUser.name || 'Utilisateur';
-    if (avatarElem) {
-        avatarElem.src =
-            currentUser.avatar ||
-            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
-    }
+    if (avatarElem) avatarElem.src = currentUser.avatar || defaultAvatar;
     if (settingsInput) settingsInput.value = currentUser.name || '';
 
     // 2. Gestion des Onglets (Discussions / Contacts / Paramètres)
@@ -85,7 +101,7 @@ document.addEventListener('DOMContentLoaded', () => {
             id: 'contact-suzie',
             name: 'Suzie Valentin',
             status: '● En ligne',
-            avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'
+            avatar: defaultAvatar
         }
     ];
 
@@ -107,10 +123,10 @@ document.addEventListener('DOMContentLoaded', () => {
             div.dataset.targetId = contact.id;
             div.dataset.targetName = contact.name;
             div.dataset.targetStatus = contact.status || '● Hors ligne';
-            div.dataset.targetAvatar = contact.avatar;
+            div.dataset.targetAvatar = contact.avatar || defaultAvatar;
 
             const img = document.createElement('img');
-            img.src = contact.avatar;
+            img.src = contact.avatar || defaultAvatar;
             img.className = 'w-10 h-10 rounded-full object-cover';
 
             const info = document.createElement('div');
@@ -215,29 +231,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const banner = document.createElement('div');
         banner.dataset.statusBanner = 'true';
         banner.className = isError
-            ? 'p-2.5 bg-red-500/15 border border-red-500/40 text-red-300 rounded-xl text-xs text-center'
+            ? 'p-2.5 bg-amber-500/15 border border-amber-500/40 text-amber-200 rounded-xl text-xs text-center'
             : 'p-3 bg-blue-500/10 border border-blue-500/20 text-blue-400 rounded-xl text-xs text-center';
         banner.textContent = message;
         messagesBox.prepend(banner);
-    }
-
-    function appendOptimisticMessage(text) {
-        const messagesBox = document.getElementById('messages-box');
-        if (!messagesBox) return;
-
-        const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        const div = document.createElement('div');
-        div.className = 'flex items-start space-x-2.5 justify-end opacity-75';
-        div.dataset.optimistic = 'true';
-        div.innerHTML = `
-            <div class="bg-blue-600 text-white p-3 rounded-2xl shadow-md max-w-md text-xs">
-                <p>${escapeHtml(text)}</p>
-                <span class="text-[9px] text-blue-200 mt-1 block text-right">${now} · Envoi...</span>
-            </div>
-            <img src="${escapeHtml(avatarElem?.src || '')}" class="w-7 h-7 rounded-full object-cover">
-        `;
-        messagesBox.appendChild(div);
-        messagesBox.scrollTop = messagesBox.scrollHeight;
     }
 
     async function handleSend() {
@@ -250,19 +247,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const targetAtSend = activeTargetId;
         textInput.value = '';
-        appendOptimisticMessage(text);
 
         try {
-            const result = await sendWiskaMessage(targetAtSend, text, currentUser);
-            if (result && result.error) {
-                throw new Error(result.error.message || 'Échec de l’envoi');
+            const res = await sendWiskaMessage(targetAtSend, {
+                sender_name: currentUser.name || 'Utilisateur',
+                sender_avatar: currentUser.avatar || defaultAvatar,
+                text,
+                is_file: false
+            });
+            if (res?.offline) {
+                showStatusBanner('Mode local actif : message enregistré en local (Firestore inaccessible).', true);
             }
         } catch (err) {
             console.error('[Wiska] Erreur envoi message:', err);
-            const optimistic = document.querySelector('#messages-box [data-optimistic="true"]:last-child');
-            if (optimistic) optimistic.remove();
             textInput.value = text;
-            showStatusBanner(`Envoi impossible : ${err.message || 'vérifiez Supabase / RLS'}`, true);
+            showStatusBanner(`Envoi impossible : ${err?.message || 'erreur inconnue'}`, true);
         } finally {
             isSending = false;
             if (sendBtn) sendBtn.disabled = false;
@@ -270,9 +269,26 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    function renderMessages(formattedMessages = []) {
+    function normalizeMessage(raw) {
+        const sender = raw.sender_name || raw.sender || 'Utilisateur';
+        return {
+            id: raw.id || `${sender}-${raw.createdAt?.seconds || Date.now()}`,
+            text: raw.text || '',
+            sender,
+            avatar: raw.sender_avatar || raw.avatar || defaultAvatar,
+            time: formatTime(raw.createdAt || raw.created_at),
+            isSelf: sender === (currentUser.name || 'Utilisateur'),
+            offline: Boolean(raw._offline)
+        };
+    }
+
+    function renderMessages(rawMessages = [], meta = {}) {
         const messagesBox = document.getElementById('messages-box');
         if (!messagesBox) return;
+
+        const formattedMessages = Array.isArray(rawMessages)
+            ? rawMessages.map(normalizeMessage)
+            : [];
 
         messagesBox.innerHTML = `
             <div class="p-3 bg-blue-500/10 border border-blue-500/20 text-blue-400 rounded-xl text-xs text-center">
@@ -280,7 +296,11 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
         `;
 
-        if (!Array.isArray(formattedMessages) || formattedMessages.length === 0) {
+        if (meta.offline) {
+            showStatusBanner('Firestore indisponible (réseau/clé) : affichage des messages locaux.', true);
+        }
+
+        if (formattedMessages.length === 0) {
             const empty = document.createElement('p');
             empty.className = 'text-xs text-slate-500 text-center py-4';
             empty.textContent = 'Aucun message pour le moment.';
@@ -292,16 +312,17 @@ document.addEventListener('DOMContentLoaded', () => {
             const div = document.createElement('div');
             div.className = `flex items-start space-x-2.5 ${msg.isSelf ? 'justify-end' : ''}`;
 
-            const safeText = escapeHtml(msg.text || '');
-            const safeSender = escapeHtml(msg.sender || 'Utilisateur');
-            const safeTime = escapeHtml(msg.time || '');
-            const safeAvatar = escapeHtml(msg.avatar || '');
+            const safeText = escapeHtml(msg.text);
+            const safeSender = escapeHtml(msg.sender);
+            const safeTime = escapeHtml(msg.time);
+            const safeAvatar = escapeHtml(msg.avatar);
+            const suffix = msg.offline ? ' · local' : '';
 
             div.innerHTML = msg.isSelf
                 ? `
                 <div class="bg-blue-600 text-white p-3 rounded-2xl shadow-md max-w-md text-xs">
                     <p>${safeText}</p>
-                    <span class="text-[9px] text-blue-200 mt-1 block text-right">${safeTime}</span>
+                    <span class="text-[9px] text-blue-200 mt-1 block text-right">${escapeHtml(safeTime + suffix)}</span>
                 </div>
                 <img src="${safeAvatar}" class="w-7 h-7 rounded-full object-cover">
             `
@@ -310,7 +331,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="bg-slate-900 border border-slate-800 p-3 rounded-2xl shadow-md max-w-md text-xs">
                     <span class="font-bold text-blue-400 text-[11px] block mb-0.5">${safeSender}</span>
                     <p class="text-slate-200">${safeText}</p>
-                    <span class="text-[9px] text-slate-500 mt-1 block">${safeTime}</span>
+                    <span class="text-[9px] text-slate-500 mt-1 block">${escapeHtml(safeTime + suffix)}</span>
                 </div>
             `;
             messagesBox.appendChild(div);
@@ -325,16 +346,23 @@ document.addEventListener('DOMContentLoaded', () => {
             unsubscribeMessages = null;
         }
 
+        renderMessages([]);
+
         const currentRoomId = activeTargetId;
-        const unsub = listenMessages(currentRoomId, (formatted) => {
-            if (currentRoomId !== activeTargetId) return;
-            renderMessages(formatted);
-        });
+        const unsub = listenMessages(
+            currentRoomId,
+            (messages, meta) => {
+                if (currentRoomId !== activeTargetId) return;
+                renderMessages(messages, meta);
+            },
+            () => {
+                if (currentRoomId !== activeTargetId) return;
+                showStatusBanner('Firestore indisponible : repli local activé.', true);
+            }
+        );
 
         if (typeof unsub === 'function') {
             unsubscribeMessages = unsub;
-        } else if (unsub && typeof unsub.unsubscribe === 'function') {
-            unsubscribeMessages = () => unsub.unsubscribe();
         }
     }
 
@@ -369,7 +397,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 unsubscribeMessages();
             }
             localStorage.removeItem('wiska_user');
-            window.location.href = 'index.html';
+            window.location.href = loginUrl;
         });
     }
 
